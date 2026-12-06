@@ -1,0 +1,50 @@
+name: Build Nyagram
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install SDK and NDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+      - uses: actions/cache@v4
+        with:
+          path: TMessagesProj/config/exteraGram.jks
+          key: nyagram-keystore-v1
+      - name: Create keystore if missing
+        env:
+          PASS: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          mkdir -p TMessagesProj/config
+          if [ ! -f TMessagesProj/config/exteraGram.jks ]; then
+            keytool -genkeypair -keystore TMessagesProj/config/exteraGram.jks -alias nyagram -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" -dname "CN=Nyagram"
+          fi
+      - name: Write API_KEYS
+        env:
+          APP_ID: ${{ secrets.APP_ID }}
+          APP_HASH: ${{ secrets.APP_HASH }}
+          PASS: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          printf 'APP_ID = %s\nAPP_HASH = "%s"\nMAPS_V2_API = none\nSIGNING_KEY_PASSWORD = %s\nSIGNING_KEY_ALIAS = nyagram\nSIGNING_KEY_STORE_PASSWORD = %s\n' "$APP_ID" "$APP_HASH" "$PASS" "$PASS" > API_KEYS
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew :TMessagesProj:assembleFullArm64Debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nyagram-apk
+          path: TMessagesProj/build/outputs/apk/**/*.apk
